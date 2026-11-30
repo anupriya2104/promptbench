@@ -1,0 +1,8 @@
+pydantic>=2.5
+pandas>=2.0
+PyYAML>=6.0
+plotly>=5.18
+openai>=1.40
+google-genai>=1.0
+streamlit>=1.36
+pytest>=8.0

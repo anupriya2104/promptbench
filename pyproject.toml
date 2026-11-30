@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "promptbench-eval"
+version = "0.1.0"
+description = "Evaluate and optimise LLM prompts: JSON validity, accuracy, consistency, hallucination indicators, prompt-injection robustness, latency and cost."
+readme = "README.md"
+license = {text = "MIT"}
+authors = [{name = "Anu Priya", email = "anu21041004@gmail.com"}]
+requires-python = ">=3.10"
+dependencies = [
+    "pydantic>=2.5",
+    "pandas>=2.0",
+    "PyYAML>=6.0",
+    "plotly>=5.18",
+]
+
+[project.optional-dependencies]
+openai = ["openai>=1.40"]
+gemini = ["google-genai>=1.0"]
+app = ["streamlit>=1.36"]
+dev = ["pytest>=8.0"]
+all = ["openai>=1.40", "google-genai>=1.0", "streamlit>=1.36", "pytest>=8.0"]
+
+[project.urls]
+Repository = "https://github.com/anupriya2104/promptbench"
+
+[project.scripts]
+promptbench = "promptbench.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["promptbench*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
