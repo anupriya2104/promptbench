@@ -1,0 +1,164 @@
+"""Command-line interface: ``promptbench run|optimize|report|compare|validate``."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from pathlib import Path
+
+from . import __version__
+from .config import load_config
+from .optimizer import optimization_markdown, successive_halving
+from .report import compare_runs, load_meta, records_to_df, summarize, to_markdown, write_reports
+from .runner import ExperimentRunner, load_records, make_run_dir, save_records
+
+
+def load_dotenv(path: str = ".env") -> None:
+    """Minimal .env loader (KEY=VALUE lines) so no extra dependency is needed."""
+    env = Path(path)
+    if not env.exists():
+        return
+    for line in env.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+def _progress(done: int, total: int) -> None:
+    width = 30
+    filled = int(width * done / total)
+    sys.stderr.write(f"\r  [{'#' * filled}{'.' * (width - filled)}] {done}/{total}")
+    if done == total:
+        sys.stderr.write("\n")
+    sys.stderr.flush()
+
+
+def _print_leaderboard(records, top: int = 10) -> None:
+    board = summarize(records_to_df(records))
+    cols = ["rank", "prompt", "model_label", "temperature", "top_p", "composite",
+            "latency_p50_ms", "cost_per_1k_calls_usd", "error_rate"]
+    print(to_markdown(board[cols].head(top)))
+
+
+# -------------------------------------------------------------------- commands
+def cmd_validate(args) -> int:
+    cfg = load_config(args.config)
+    runner = ExperimentRunner(cfg)
+    cases = runner.load_cases()
+    variants = cfg.variants()
+    calls = len(variants) * len(cases) * cfg.repeats
+    print(f"OK  {cfg.name}: {len(cfg.prompts)} prompts x {len(cfg.models)} models x "
+          f"{len(cfg.sampling.temperature)} temperatures x {len(cfg.sampling.top_p)} top_p "
+          f"= {len(variants)} variants")
+    print(f"    {len(cases)} cases x {cfg.repeats} repeats -> {calls} LLM calls")
+    print(f"    evaluators: {', '.join(f'{e.type}(w={e.weight:g})' for e in cfg.evaluators)}")
+    return 0
+
+
+def cmd_run(args) -> int:
+    cfg = load_config(args.config)
+    if args.concurrency:
+        cfg.concurrency = args.concurrency
+    runner = ExperimentRunner(cfg, progress=None if args.quiet else _progress)
+    cases = runner.load_cases(limit=args.limit)
+    print(f"Running '{cfg.name}': {len(cfg.variants())} variants x {len(cases)} cases x {cfg.repeats} repeats")
+    records = runner.run(cases=cases)
+    run_dir = make_run_dir(cfg, args.out)
+    save_records(records, cfg, run_dir)
+    paths = write_reports(records, run_dir, {"name": cfg.name, "description": cfg.description})
+    _print_leaderboard(records)
+    errors = sum(r.error is not None for r in records)
+    if errors:
+        print(f"WARNING: {errors}/{len(records)} calls failed - see report.md for details")
+    print(f"Saved to {run_dir}/  ({', '.join(p.name for p in paths.values())})")
+    return 0
+
+
+def cmd_optimize(args) -> int:
+    cfg = load_config(args.config)
+    runner = ExperimentRunner(cfg)
+    fractions = tuple(float(x) for x in args.stages.split(","))
+    result = successive_halving(runner, fractions=fractions, keep=args.keep, metric=args.metric)
+    run_dir = make_run_dir(cfg, args.out, suffix="-optimize")
+    save_records(result.final_records, cfg, run_dir)
+    write_reports(result.final_records, run_dir, {"name": f"{cfg.name} (optimised)",
+                                                  "description": cfg.description})
+    md = optimization_markdown(result, args.metric)
+    (run_dir / "optimization.md").write_text(md, encoding="utf-8")
+    print(md)
+    print(f"Saved to {run_dir}/")
+    return 0
+
+
+def cmd_report(args) -> int:
+    run_dir = Path(args.run_dir)
+    records = load_records(run_dir)
+    paths = write_reports(records, run_dir, load_meta(run_dir))
+    _print_leaderboard(records)
+    print(f"Regenerated {', '.join(str(p) for p in paths.values())}")
+    return 0
+
+
+def cmd_compare(args) -> int:
+    df_a = records_to_df(load_records(args.run_a))
+    df_b = records_to_df(load_records(args.run_b))
+    table = compare_runs(df_a, df_b)
+    cols = ["prompt", "model_label", "temperature", "top_p",
+            "composite_a", "composite_b", "composite_delta",
+            "latency_p50_ms_delta", "cost_per_1k_calls_usd_delta"]
+    print(f"A = {args.run_a}\nB = {args.run_b}\n")
+    print(to_markdown(table[cols]))
+    if args.out:
+        table.to_csv(args.out, index=False)
+        print(f"Saved comparison to {args.out}")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="promptbench", description="LLM prompt evaluation & optimisation")
+    p.add_argument("--version", action="version", version=f"promptbench {__version__}")
+    sub = p.add_subparsers(dest="command", required=True)
+
+    v = sub.add_parser("validate", help="check a config and show the size of the grid")
+    v.add_argument("config")
+    v.set_defaults(func=cmd_validate)
+
+    r = sub.add_parser("run", help="run the full experiment grid")
+    r.add_argument("config")
+    r.add_argument("--out", help="output directory (default: runs/<name>-<timestamp>)")
+    r.add_argument("--limit", type=int, help="only use the first N test cases")
+    r.add_argument("--concurrency", type=int, help="override parallel requests")
+    r.add_argument("--quiet", action="store_true")
+    r.set_defaults(func=cmd_run)
+
+    o = sub.add_parser("optimize", help="successive-halving search for the best variant")
+    o.add_argument("config")
+    o.add_argument("--stages", default="0.2,0.5,1.0", help="dataset fractions per stage")
+    o.add_argument("--keep", type=float, default=0.34, help="fraction of variants kept per stage")
+    o.add_argument("--metric", default="composite")
+    o.add_argument("--out")
+    o.set_defaults(func=cmd_optimize)
+
+    rep = sub.add_parser("report", help="regenerate reports for an existing run")
+    rep.add_argument("run_dir")
+    rep.set_defaults(func=cmd_report)
+
+    c = sub.add_parser("compare", help="compare two runs variant by variant")
+    c.add_argument("run_a")
+    c.add_argument("run_b")
+    c.add_argument("--out", help="write the comparison to CSV")
+    c.set_defaults(func=cmd_compare)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    load_dotenv()
+    args = build_parser().parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
