@@ -26,13 +26,17 @@ prompts:
     template: "Review: {input}"
 
 models:
-  - {provider: openai, model: gpt-4o-mini, label: gpt-4o-mini}
-  - {provider: gemini, model: gemini-2.5-flash, label: gemini-2.5-flash}
+  # Use the model ID shown under "Get code" in Google AI Studio.
+  - {provider: gemini, model: gemini-4-hydrogen, label: gemini-4-hydrogen}
+  # Uncomment if you have an OPENAI_API_KEY:
+  # - {provider: openai, model: gpt-4o-mini, label: gpt-4o-mini}
 
 sampling:
   temperature: [0.0, 1.0]
   top_p: [1.0]
-  max_tokens: 200
+  # Thinking models count reasoning tokens against this limit, so keep it generous
+  # or answers come back truncated or empty.
+  max_tokens: 2048
 
 repeats: 3
 json_mode: false   # set true to compare against the providers' native JSON mode
@@ -59,5 +63,5 @@ evaluators:
 # models without an entry are costed at $0.
 pricing: {}
 
-concurrency: 4
+concurrency: 1   # stay under free-tier rate limits
 seed: 7

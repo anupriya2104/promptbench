@@ -8,7 +8,7 @@ from promptbench.config import ExperimentConfig, load_config, load_dataset
 from promptbench.optimizer import successive_halving
 from promptbench.providers import get_provider
 from promptbench.providers.base import Provider
-from promptbench.report import compare_runs, records_to_df, summarize
+from promptbench.report import compare_runs, records_to_df, summarize, write_reports
 from promptbench.runner import ExperimentRunner, composite_score, load_records, render, save_records
 from promptbench.schemas import LLMResponse, TestCase
 
@@ -147,6 +147,9 @@ def test_missing_api_key_becomes_error_record(monkeypatch, tmp_path):
     assert records and all("OPENAI_API_KEY" in (r.error or "") for r in records)
     df = records_to_df(records)
     assert summarize(df)["error_rate"].eq(1.0).all()
+    # reports must still be written when nothing succeeded
+    write_reports(records, tmp_path, {"name": "all-errors"})
+    assert "Every call failed" in (tmp_path / "report.md").read_text()
 
 
 def test_unknown_provider():

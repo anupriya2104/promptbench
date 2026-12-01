@@ -31,6 +31,9 @@ def records_to_df(records: Iterable[RunRecord]) -> pd.DataFrame:
     if df.empty:
         return df
     df["is_error"] = df["error"].notna()
+    # all-None columns (e.g. every call failed) come back as dtype object
+    numeric = ["composite", *[c for c in df.columns if c.startswith(SCORE_PREFIX)]]
+    df[numeric] = df[numeric].apply(pd.to_numeric, errors="coerce")
     return df
 
 
@@ -136,6 +139,7 @@ def markdown_report(df: pd.DataFrame, meta: dict) -> str:
     summary = summarize(df)
     best = summary.iloc[0]
     simulated = (df["provider"] == "mock").all()
+    succeeded = summary["composite"].notna().any()
     parts = [
         f"# PromptBench report: {meta.get('name', 'experiment')}\n",
         f"_{meta.get('description', '').strip()}_\n" if meta.get("description") else "",
@@ -148,12 +152,17 @@ def markdown_report(df: pd.DataFrame, meta: dict) -> str:
             "> **Simulated run.** Every call used the offline `mock` provider, so these numbers "
             "demonstrate the pipeline and are not real model results.\n"
         )
+    if succeeded:
+        parts += [
+            "\n## Best variant\n",
+            f"**{best['prompt']}** on **{best['model_label']}** at temperature "
+            f"{best['temperature']:g}, top_p {best['top_p']:g}: composite **{best['composite']:.3f}**, "
+            f"p50 latency {best['latency_p50_ms']:.0f} ms, "
+            f"${best['cost_per_1k_calls_usd']:.4f} per 1k calls.\n",
+        ]
+    else:
+        parts.append("\n> **Every call failed**, so nothing could be scored. See *Errors* below.\n")
     parts += [
-        "\n## Best variant\n",
-        f"**{best['prompt']}** on **{best['model_label']}** at temperature "
-        f"{best['temperature']:g}, top_p {best['top_p']:g}: composite **{best['composite']:.3f}**, "
-        f"p50 latency {best['latency_p50_ms']:.0f} ms, "
-        f"${best['cost_per_1k_calls_usd']:.4f} per 1k calls.\n",
         "\n## Leaderboard\n",
         to_markdown(_leaderboard_view(summary)),
         "\n## Effect of temperature (composite)\n",
@@ -195,6 +204,10 @@ def html_report(df: pd.DataFrame, meta: dict) -> str:
         + " | T=" + summary["temperature"].astype(str) + " | p=" + summary["top_p"].astype(str)
     )
     figs = []
+    if summary["composite"].isna().all():
+        return (f"<!DOCTYPE html><html><body><h1>PromptBench: {html.escape(meta.get('name', ''))}</h1>"
+                "<p>Every call failed, so there is nothing to chart. See report.md for the errors.</p>"
+                "</body></html>")
     bar = px.bar(summary.sort_values("composite"), x="composite", y="variant", orientation="h",
                  color="model_label", title="Composite score by variant", height=max(380, 26 * len(summary)))
     figs.append(bar)

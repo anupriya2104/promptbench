@@ -43,6 +43,18 @@ def _print_leaderboard(records, top: int = 10) -> None:
     print(to_markdown(board[cols].head(top)))
 
 
+def _print_errors(records) -> None:
+    failed = [r for r in records if r.error]
+    if not failed:
+        return
+    print(f"WARNING: {len(failed)}/{len(records)} calls failed. First error per model:")
+    seen: set[str] = set()
+    for r in failed:
+        if r.model_label not in seen:
+            seen.add(r.model_label)
+            print(f"  - {r.model_label}: {r.error[:300]}")
+
+
 # -------------------------------------------------------------------- commands
 def cmd_validate(args) -> int:
     cfg = load_config(args.config)
@@ -70,9 +82,7 @@ def cmd_run(args) -> int:
     save_records(records, cfg, run_dir)
     paths = write_reports(records, run_dir, {"name": cfg.name, "description": cfg.description})
     _print_leaderboard(records)
-    errors = sum(r.error is not None for r in records)
-    if errors:
-        print(f"WARNING: {errors}/{len(records)} calls failed - see report.md for details")
+    _print_errors(records)
     print(f"Saved to {run_dir}/  ({', '.join(p.name for p in paths.values())})")
     return 0
 
