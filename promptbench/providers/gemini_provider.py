@@ -13,14 +13,14 @@ class GeminiProvider(Provider):
 
     def __init__(self, model: str, **kwargs):
         super().__init__(model, **kwargs)
+        api_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+        if not api_key:
+            raise RuntimeError("GEMINI_API_KEY is not set (add it to your environment or .env)")
         try:
             from google import genai
             from google.genai import types
         except ImportError as exc:  # pragma: no cover
-            raise RuntimeError("Install 'google-genai' to use the Gemini provider") from exc
-        api_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
-        if not api_key:
-            raise RuntimeError("GEMINI_API_KEY is not set (add it to your environment or .env)")
+            raise RuntimeError("Install 'google-genai': pip install -e \".[gemini]\"") from exc
         self.client = genai.Client(api_key=api_key)
         self.types = types
 

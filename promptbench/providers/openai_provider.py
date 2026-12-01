@@ -13,12 +13,12 @@ class OpenAIProvider(Provider):
 
     def __init__(self, model: str, **kwargs):
         super().__init__(model, **kwargs)
+        if not os.getenv("OPENAI_API_KEY"):
+            raise RuntimeError("OPENAI_API_KEY is not set (add it to your environment or .env)")
         try:
             from openai import OpenAI
         except ImportError as exc:  # pragma: no cover
-            raise RuntimeError("Install the 'openai' package to use the OpenAI provider") from exc
-        if not os.getenv("OPENAI_API_KEY"):
-            raise RuntimeError("OPENAI_API_KEY is not set (add it to your environment or .env)")
+            raise RuntimeError("Install the 'openai' package: pip install -e \".[openai]\"") from exc
         self.client = OpenAI()
 
     def _generate(
