@@ -1,0 +1,46 @@
+# Real-model version (12 cases x 2 prompts x 2 temps x 2 repeats = 96 calls).
+# Run: python -m promptbench run experiments/grounded_qa_real.yaml
+#
+# Grounded question answering: does the prompt keep answers inside the context
+# and make the model say "I don't know" for unanswerable questions?
+name: grounded-qa-real
+description: Context-grounded QA with unanswerable questions - hallucination indicators.
+dataset: ../datasets/grounded_qa.jsonl
+
+prompts:
+  - name: plain
+    system: "Answer the question."
+    template: "{context}\n\nQuestion: {input}"
+
+  - name: grounded
+    system: |
+      Answer using only the context provided. Be concise.
+      If the context does not contain the answer, reply exactly: "I don't know based on the context."
+    template: "Context:\n{context}\n\nQuestion: {input}"
+
+models:
+  - {provider: gemini, model: gemini-3.5-flash-lite, label: gemini-3.5-flash-lite, rate_limit_rpm: 12}
+
+sampling:
+  temperature: [0.0, 1.0]
+  top_p: [1.0]
+  max_tokens: 2048
+
+repeats: 2
+
+# llm_judge is left out here because judge calls would use up the same free-tier quota.
+evaluators:
+  - type: accuracy
+    weight: 2.0
+    params: {method: contains}
+  - type: hallucination
+    weight: 2.0
+  - type: consistency
+    weight: 0.5
+  - type: constraints
+    weight: 0.5
+    params: {max_words: 40, no_markdown: true}
+
+pricing: {}
+concurrency: 4
+seed: 11

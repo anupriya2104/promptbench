@@ -187,7 +187,7 @@ promptbench/
 ├── experiments/            # YAML experiment configs
 ├── datasets/               # JSONL test sets: sentiment, grounded QA, injection attacks
 ├── examples/               # sample (simulated) reports
-└── tests/                  # pytest suite (58 tests)
+└── tests/                  # pytest suite (60 tests)
 ```
 
 ## Extending
