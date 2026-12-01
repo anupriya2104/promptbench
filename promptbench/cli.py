@@ -129,11 +129,13 @@ def cmd_list_models(args) -> int:
         if not key:
             print("GEMINI_API_KEY is not set (add it to .env)")
             return 1
-        ids = [m.name.removeprefix("models/") for m in genai.Client(api_key=key).models.list()]
+        client = genai.Client(api_key=key)  # keep a reference: the pager fetches lazily
+        ids = [m.name.removeprefix("models/") for m in client.models.list()]
     else:
         from openai import OpenAI
 
-        ids = [m.id for m in OpenAI().models.list()]
+        client = OpenAI()
+        ids = [m.id for m in client.models.list()]
     needle = (args.filter or "").lower()
     for model_id in sorted(ids):
         if needle in model_id.lower():
