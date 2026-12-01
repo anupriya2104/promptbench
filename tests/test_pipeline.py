@@ -179,3 +179,47 @@ def test_cli_end_to_end(tmp_path, capsys):
     assert main(["report", str(out)]) == 0
     assert main(["compare", str(out), str(out)]) == 0
     assert "composite_delta" in capsys.readouterr().out
+
+
+def test_retry_delay_hint_parses_gemini_and_openai_messages():
+    from promptbench.providers.base import retry_delay_hint
+
+    gemini = Exception("429 RESOURCE_EXHAUSTED {'retryDelay': '27s'}")
+    openai = Exception("Rate limit reached. Please try again in 1.5s.")
+    assert retry_delay_hint(gemini) == 28.0
+    assert retry_delay_hint(openai) == 2.5
+    assert retry_delay_hint(Exception("boom")) is None
+
+
+def test_daily_quota_is_not_retried():
+    assert not Provider._is_retryable(Exception("429 quotaId: GenerateRequestsPerDayPerProjectPerModel"))
+    assert Provider._is_retryable(Exception("429 RESOURCE_EXHAUSTED per minute"))
+
+
+def test_rate_limiter_spaces_requests():
+    import time
+
+    from promptbench.providers.base import RateLimiter
+
+    limiter = RateLimiter(requests_per_minute=600)  # one every 0.1 s
+    start = time.monotonic()
+    for _ in range(4):
+        limiter.wait()
+    assert time.monotonic() - start >= 0.29
+
+
+def test_rate_limited_429_is_retried_with_hint(monkeypatch):
+    sleeps = []
+    monkeypatch.setattr("promptbench.providers.base.time.sleep", sleeps.append)
+
+    class Limited(Provider):
+        calls = 0
+
+        def _generate(self, *a, **k):
+            self.calls += 1
+            if self.calls == 1:
+                raise RuntimeError("429 RESOURCE_EXHAUSTED {'retryDelay': '10s'}")
+            return LLMResponse(text="ok")
+
+    resp = Limited("m").generate("s", "u")
+    assert resp.text == "ok" and sleeps == [11.0]

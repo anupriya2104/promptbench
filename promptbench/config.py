@@ -86,6 +86,8 @@ class ExperimentConfig(BaseModel):
     evaluators: list[EvaluatorSpec] = Field(min_length=1)
     pricing: dict[str, Price] = Field(default_factory=dict)
     concurrency: int = Field(4, ge=1, le=64)
+    rate_limit_rpm: float | None = Field(None, gt=0, description="max requests/minute per model")
+    max_retries: int = Field(6, ge=1, le=20)
     seed: int = 42
     output_dir: str = "runs"
 

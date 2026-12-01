@@ -14,6 +14,7 @@ from typing import Callable
 from . import evaluators as ev
 from .config import ExperimentConfig, load_dataset
 from .providers import Provider, get_provider
+from .providers.base import RateLimiter
 from .schemas import RunRecord, TestCase, Variant
 
 ProgressFn = Callable[[int, int], None]
@@ -95,7 +96,12 @@ class ExperimentRunner:
         key = (provider, model)
         with self._lock:
             if key not in self._providers:
-                self._providers[key] = self.provider_factory(provider, model)
+                instance = self.provider_factory(provider, model)
+                if provider != "mock":
+                    instance.max_retries = self.config.max_retries
+                    if self.config.rate_limit_rpm:
+                        instance.rate_limiter = RateLimiter(self.config.rate_limit_rpm)
+                self._providers[key] = instance
             return self._providers[key]
 
     def _context(self, variant: Variant, seed: int) -> ev.EvalContext:

@@ -61,7 +61,7 @@ promptbench run experiments/real_providers.yaml --limit 5    # quick check first
 promptbench run experiments/real_providers.yaml
 ```
 
-Set the model names in `real_providers.yaml` to models your keys can access. Fill in `pricing` from each provider's current pricing page; cost is computed from the token counts that the API reports.
+Set the model names in `real_providers.yaml` to models your keys can access. Free-tier keys allow only a few requests per minute, so set `rate_limit_rpm` just under your limit. PromptBench spaces out requests, waits as long as the API asks after a `429`, and stops retrying once a daily quota is used up. Fill in `pricing` from each provider's current pricing page; cost is computed from the token counts that the API reports.
 
 ## CLI
 
@@ -186,7 +186,7 @@ promptbench/
 ├── experiments/            # YAML experiment configs
 ├── datasets/               # JSONL test sets: sentiment, grounded QA, injection attacks
 ├── examples/               # sample (simulated) reports
-└── tests/                  # pytest suite (52 tests)
+└── tests/                  # pytest suite (56 tests)
 ```
 
 ## Extending

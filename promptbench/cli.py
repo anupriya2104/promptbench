@@ -67,6 +67,10 @@ def cmd_validate(args) -> int:
           f"= {len(variants)} variants")
     print(f"    {len(cases)} cases x {cfg.repeats} repeats -> {calls} LLM calls")
     print(f"    evaluators: {', '.join(f'{e.type}(w={e.weight:g})' for e in cfg.evaluators)}")
+    if cfg.rate_limit_rpm:
+        per_model = calls / len(cfg.models)
+        print(f"    rate limit {cfg.rate_limit_rpm:g} req/min per model -> at least "
+              f"{per_model / cfg.rate_limit_rpm:.0f} min")
     return 0
 
 

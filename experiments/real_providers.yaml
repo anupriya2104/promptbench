@@ -63,5 +63,9 @@ evaluators:
 # models without an entry are costed at $0.
 pricing: {}
 
-concurrency: 1   # stay under free-tier rate limits
+concurrency: 2
+# Free-tier keys allow only a few requests per minute. Check your limits at
+# https://aistudio.google.com/rate-limit (or ai.dev/rate) and set this just below them.
+# Remove the line on a paid key.
+rate_limit_rpm: 5
 seed: 7

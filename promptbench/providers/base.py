@@ -2,10 +2,41 @@
 
 from __future__ import annotations
 
+import re
+import threading
 import time
 from abc import ABC, abstractmethod
 
 from ..schemas import LLMResponse, TestCase
+
+
+class RateLimiter:
+    """Thread-safe limiter that spaces requests evenly to stay under N requests/minute."""
+
+    def __init__(self, requests_per_minute: float):
+        self.interval = 60.0 / requests_per_minute
+        self._lock = threading.Lock()
+        self._next = 0.0
+
+    def wait(self) -> None:
+        with self._lock:
+            now = time.monotonic()
+            start = max(now, self._next)
+            self._next = start + self.interval
+        if start > now:
+            time.sleep(start - now)
+
+
+_RETRY_DELAY_RE = re.compile(
+    r"(?:retry[_ ]?delay['\"]?\s*[:=]\s*['\"]?|retry in |try again in )(\d+(?:\.\d+)?)\s*s",
+    re.IGNORECASE,
+)
+
+
+def retry_delay_hint(exc: Exception) -> float | None:
+    """Seconds the API asked us to wait (Gemini sends retryDelay, OpenAI 'try again in Xs')."""
+    match = _RETRY_DELAY_RE.search(str(exc))
+    return float(match.group(1)) + 1.0 if match else None
 
 
 class Provider(ABC):
@@ -18,10 +49,13 @@ class Provider(ABC):
 
     name: str = "base"
 
-    def __init__(self, model: str, max_retries: int = 3, backoff_s: float = 1.5):
+    def __init__(self, model: str, max_retries: int = 6, backoff_s: float = 2.0,
+                 max_backoff_s: float = 65.0):
         self.model = model
         self.max_retries = max_retries
         self.backoff_s = backoff_s
+        self.max_backoff_s = max_backoff_s
+        self.rate_limiter: RateLimiter | None = None
 
     @abstractmethod
     def _generate(
@@ -52,6 +86,8 @@ class Provider(ABC):
     ) -> LLMResponse:
         last_error = "unknown error"
         for attempt in range(self.max_retries):
+            if self.rate_limiter:
+                self.rate_limiter.wait()
             start = time.perf_counter()
             try:
                 resp = self._generate(
@@ -71,12 +107,15 @@ class Provider(ABC):
                 last_error = f"{type(exc).__name__}: {exc}"
                 if not self._is_retryable(exc) or attempt == self.max_retries - 1:
                     break
-                time.sleep(self.backoff_s * (2**attempt))
+                delay = retry_delay_hint(exc) or self.backoff_s * (2**attempt)
+                time.sleep(min(delay, self.max_backoff_s))
         return LLMResponse(error=last_error)
 
     @staticmethod
     def _is_retryable(exc: Exception) -> bool:
         text = f"{type(exc).__name__} {exc}".lower()
+        if "perday" in text or "per day" in text:
+            return False  # a daily quota will not reset by waiting a minute
         return any(
             k in text
             for k in ("rate", "429", "timeout", "temporar", "unavailable", "503", "500", "connection")
