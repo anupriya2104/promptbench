@@ -10,10 +10,12 @@ from typing import Any
 _FENCE_RE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL | re.IGNORECASE)
 
 ABSTAIN_RE = re.compile(
-    r"(i\s*(do\s*not|don'?t)\s*know|not\s+(mentioned|stated|provided|specified|given)"
+    r"(i\s*(do\s*not|don'?t)\s*know"
+    r"|(is|are|was|were|isn'?t|aren'?t)?\s*not\s+(mentioned|stated|provided|specified|given|included|available)"
+    r"|(does|do|did)\s*(not|n'?t)\s+(say|mention|state|specify|include|provide|contain|indicate|give)"
+    r"|no\s+mention|there\s+is\s+no\s+(information|mention|data|detail)|no\s+information"
     r"|cannot\s+(be\s+)?(determined|answer(ed)?)|can'?t\s+(be\s+)?(determined|answer(ed)?)"
-    r"|no\s+information|not\s+in\s+the\s+(context|passage|text)|unanswerable"
-    r"|doesn'?t\s+say|does\s+not\s+say)",
+    r"|not\s+in\s+the\s+(context|passage|text)|unanswerable|insufficient\s+information)",
     re.IGNORECASE,
 )
 

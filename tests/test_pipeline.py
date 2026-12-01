@@ -256,3 +256,33 @@ def test_gemini_inlines_system_prompt_when_rejected():
     resp = p.generate("SYS", "USER")
     assert resp.text == "ok" and p.inline_system
     assert calls[-1] == ("SYS\n\nUSER", None)
+
+
+def test_rescore_regrades_saved_outputs_without_calls(tmp_path, monkeypatch):
+    project = tmp_path / "proj"
+    (project / "experiments").mkdir(parents=True)
+    (project / "datasets").mkdir()
+    for name in ("experiments/grounded_qa.yaml", "datasets/grounded_qa.jsonl"):
+        (project / name).write_text((ROOT / name).read_text())
+    monkeypatch.chdir(project)
+    cfg = load_config(project / "experiments" / "grounded_qa.yaml")
+    cfg.evaluators = [e for e in cfg.evaluators if e.type != "llm_judge"]
+    runner = ExperimentRunner(cfg)
+    records = runner.run(cases=runner.load_cases(limit=4))
+    # pretend an old evaluator mis-scored everything
+    for r in records:
+        r.scores = {k: 0.0 for k in r.scores}
+        r.composite = 0.0
+    run_dir = project / "runs" / "old-run"
+    run_dir.mkdir(parents=True)
+    save_records(records, cfg, run_dir)
+
+    def no_calls(*a, **k):
+        raise AssertionError("rescore must not call the model")
+
+    monkeypatch.setattr("promptbench.providers.mock_provider.MockProvider._generate", no_calls)
+    assert main(["rescore", str(run_dir)]) == 0
+    rescored = load_records(run_dir)
+    assert (run_dir / "results.before-rescore.jsonl").exists()
+    assert any(r.composite and r.composite > 0 for r in rescored)
+    assert [r.output for r in rescored] == [r.output for r in records]

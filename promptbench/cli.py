@@ -11,7 +11,7 @@ from . import __version__
 from .config import load_config
 from .optimizer import optimization_markdown, successive_halving
 from .report import compare_runs, load_meta, records_to_df, summarize, to_markdown, write_reports
-from .runner import ExperimentRunner, load_records, make_run_dir, save_records
+from .runner import ExperimentRunner, load_records, load_run_config, make_run_dir, save_records
 
 
 def load_dotenv(path: str = ".env") -> None:
@@ -143,6 +143,24 @@ def cmd_list_models(args) -> int:
     return 0
 
 
+def cmd_rescore(args) -> int:
+    """Re-grade saved outputs with the current evaluators; the old results are kept as a backup."""
+    run_dir = Path(args.run_dir)
+    cfg = load_run_config(run_dir, args.config)
+    runner = ExperimentRunner(cfg)
+    old = load_records(run_dir)
+    new = runner.rescore(old, runner.load_cases())
+    backup = run_dir / "results.before-rescore.jsonl"
+    if not backup.exists():
+        (run_dir / "results.jsonl").replace(backup)
+    save_records(new, cfg, run_dir)
+    write_reports(new, run_dir, load_meta(run_dir))
+    changed = sum(a.composite != b.composite for a, b in zip(old, new))
+    print(f"Re-scored {len(new)} saved responses ({changed} scores changed, no new API calls).")
+    _print_leaderboard(new)
+    return 0
+
+
 def cmd_compare(args) -> int:
     df_a = records_to_df(load_records(args.run_a))
     df_b = records_to_df(load_records(args.run_b))
@@ -191,6 +209,11 @@ def build_parser() -> argparse.ArgumentParser:
     lm.add_argument("provider", choices=["gemini", "openai"])
     lm.add_argument("filter", nargs="?", help="only show IDs containing this text, e.g. gemma")
     lm.set_defaults(func=cmd_list_models)
+
+    rs = sub.add_parser("rescore", help="re-grade a saved run with the current evaluators (no API calls)")
+    rs.add_argument("run_dir")
+    rs.add_argument("--config", help="use this config instead of the run's saved config.json")
+    rs.set_defaults(func=cmd_rescore)
 
     c = sub.add_parser("compare", help="compare two runs variant by variant")
     c.add_argument("run_a")

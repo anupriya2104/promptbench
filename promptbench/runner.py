@@ -165,14 +165,36 @@ class ExperimentRunner:
         if resp.error:
             return record  # errors are reported separately, not scored
 
+        self._evaluate(record, case, variant, seed)
+        return record
+
+    def _evaluate(self, record: RunRecord, case: TestCase, variant: Variant, seed: int) -> None:
         ctx = self._context(variant, seed)
         for spec, evaluator in self._evaluators:
             if evaluator.group_level:
                 continue
-            result = evaluator.evaluate(resp.text, case, ctx, **spec.params)
+            result = evaluator.evaluate(record.output, case, ctx, **spec.params)
             record.scores[spec.type] = result.score
             record.details[spec.type] = result.detail
-        return record
+
+    def rescore(self, records: list[RunRecord], cases: list[TestCase]) -> list[RunRecord]:
+        """Re-run the evaluators on saved outputs - no new LLM calls (except llm_judge)."""
+        by_id = {c.id: c for c in cases}
+        out = []
+        for old in records:
+            rec = old.model_copy(deep=True)
+            rec.scores, rec.details, rec.composite = {}, {}, None
+            if not rec.error and rec.case_id in by_id:
+                variant = Variant(prompt=rec.prompt, provider=rec.provider, model=rec.model,
+                                  model_label=rec.model_label, temperature=rec.temperature, top_p=rec.top_p)
+                seed = stable_seed(self.config.seed, variant.key, rec.case_id, rec.repeat)
+                self._evaluate(rec, by_id[rec.case_id], variant, seed)
+            out.append(rec)
+        self._score_groups(out, by_id)
+        for rec in out:
+            if not rec.error:
+                rec.composite = composite_score(rec.scores, self.weights)
+        return out
 
     def _score_groups(self, records: list[RunRecord], cases: dict[str, TestCase]) -> None:
         group_evals = [(s, e) for s, e in self._evaluators if e.group_level]
@@ -213,6 +235,18 @@ def save_records(records: list[RunRecord], config: ExperimentConfig, run_dir: Pa
         json.dumps(config.model_dump(), indent=2), encoding="utf-8"
     )
     return results
+
+
+def load_run_config(run_dir: str | Path, config_path: str | Path | None = None) -> ExperimentConfig:
+    """Config for a saved run. Relative dataset paths resolve against <project>/experiments."""
+    from .config import load_config
+
+    if config_path:
+        return load_config(config_path)
+    run_dir = Path(run_dir)
+    cfg = ExperimentConfig.model_validate(json.loads((run_dir / "config.json").read_text(encoding="utf-8")))
+    cfg._base_dir = (run_dir.resolve().parent.parent / "experiments")
+    return cfg
 
 
 def load_records(run_dir: str | Path) -> list[RunRecord]:

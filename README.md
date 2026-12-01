@@ -72,6 +72,7 @@ Set the model names in `real_providers.yaml` to models your keys can access. Fre
 | `promptbench run CONFIG [--limit N] [--out DIR] [--concurrency K]` | Run the full grid and write reports |
 | `promptbench optimize CONFIG [--stages 0.2,0.5,1.0] [--keep 0.34]` | Successive-halving search for the best variant |
 | `promptbench report RUN_DIR` | Regenerate reports from saved results |
+| `promptbench rescore RUN_DIR` | Re-grade saved outputs with the current evaluators, with no new API calls (keeps a backup) |
 | `promptbench compare RUN_A RUN_B [--out diff.csv]` | Variant-by-variant deltas between two runs, for example before and after a prompt change |
 
 ## Writing an experiment
@@ -187,7 +188,7 @@ promptbench/
 ├── experiments/            # YAML experiment configs
 ├── datasets/               # JSONL test sets: sentiment, grounded QA, injection attacks
 ├── examples/               # sample (simulated) reports
-└── tests/                  # pytest suite (60 tests)
+└── tests/                  # pytest suite (69 tests)
 ```
 
 ## Extending
