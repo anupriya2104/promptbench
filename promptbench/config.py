@@ -28,6 +28,7 @@ class ModelSpec(BaseModel):
     provider: Literal["openai", "gemini", "mock"]
     model: str
     label: str | None = None
+    rate_limit_rpm: float | None = Field(None, gt=0, description="overrides the experiment-level limit")
 
     @property
     def display(self) -> str:
@@ -136,6 +137,12 @@ class ExperimentConfig(BaseModel):
                 )
             )
         return out
+
+    def rpm_for(self, provider: str, model: str) -> float | None:
+        for m in self.models:
+            if m.provider == provider and m.model == model and m.rate_limit_rpm:
+                return m.rate_limit_rpm
+        return self.rate_limit_rpm
 
     def price_for(self, model: str) -> Price:
         return self.pricing.get(model, Price())

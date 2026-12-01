@@ -23,6 +23,9 @@ class GeminiProvider(Provider):
             raise RuntimeError("Install 'google-genai': pip install -e \".[gemini]\"") from exc
         self.client = genai.Client(api_key=api_key)
         self.types = types
+        # Gemma models served through the Gemini API may reject system instructions;
+        # in that case the system prompt is sent at the top of the user message instead.
+        self.inline_system = model.lower().startswith("gemma")
 
     def _generate(
         self,
@@ -36,6 +39,26 @@ class GeminiProvider(Provider):
         seed: int | None,
         case: TestCase | None,
     ) -> LLMResponse:
+        try:
+            resp = self._call(system, user, temperature, top_p, max_tokens, json_mode)
+        except Exception as exc:  # noqa: BLE001
+            text = str(exc).lower()
+            if self.inline_system or not system or not (
+                "system instruction" in text or "developer instruction" in text
+            ):
+                raise
+            self.inline_system = True
+            resp = self._call(system, user, temperature, top_p, max_tokens, json_mode)
+        usage = resp.usage_metadata
+        return LLMResponse(
+            text=resp.text or "",
+            input_tokens=getattr(usage, "prompt_token_count", 0) or 0,
+            output_tokens=getattr(usage, "candidates_token_count", 0) or 0,
+        )
+
+    def _call(self, system, user, temperature, top_p, max_tokens, json_mode):
+        if self.inline_system and system:
+            system, user = "", f"{system}\n\n{user}"
         config = self.types.GenerateContentConfig(
             system_instruction=system or None,
             temperature=temperature,
@@ -43,12 +66,4 @@ class GeminiProvider(Provider):
             max_output_tokens=max_tokens,
             response_mime_type="application/json" if json_mode else None,
         )
-        resp = self.client.models.generate_content(
-            model=self.model, contents=user, config=config
-        )
-        usage = resp.usage_metadata
-        return LLMResponse(
-            text=resp.text or "",
-            input_tokens=getattr(usage, "prompt_token_count", 0) or 0,
-            output_tokens=getattr(usage, "candidates_token_count", 0) or 0,
-        )
+        return self.client.models.generate_content(model=self.model, contents=user, config=config)

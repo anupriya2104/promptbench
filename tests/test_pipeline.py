@@ -223,3 +223,36 @@ def test_rate_limited_429_is_retried_with_hint(monkeypatch):
 
     resp = Limited("m").generate("s", "u")
     assert resp.text == "ok" and sleeps == [11.0]
+
+
+def test_per_model_rate_limit_overrides_default():
+    cfg = ExperimentConfig.model_validate(_minimal(
+        models=[{"provider": "gemini", "model": "a", "rate_limit_rpm": 12},
+                {"provider": "gemini", "model": "b"}],
+        rate_limit_rpm=4,
+    ))
+    assert cfg.rpm_for("gemini", "a") == 12
+    assert cfg.rpm_for("gemini", "b") == 4
+
+
+def test_gemini_inlines_system_prompt_when_rejected():
+    from types import SimpleNamespace
+
+    from promptbench.providers.gemini_provider import GeminiProvider
+
+    calls = []
+
+    class FakeModels:
+        def generate_content(self, model, contents, config):
+            calls.append((contents, config.system_instruction))
+            if config.system_instruction:
+                raise RuntimeError("400 INVALID_ARGUMENT: Developer instruction is not enabled")
+            return SimpleNamespace(text="ok", usage_metadata=None)
+
+    types = SimpleNamespace(GenerateContentConfig=lambda **kw: SimpleNamespace(**kw))
+    p = GeminiProvider.__new__(GeminiProvider)
+    Provider.__init__(p, "gemini-x", backoff_s=0)
+    p.client, p.types, p.inline_system = SimpleNamespace(models=FakeModels()), types, False
+    resp = p.generate("SYS", "USER")
+    assert resp.text == "ok" and p.inline_system
+    assert calls[-1] == ("SYS\n\nUSER", None)

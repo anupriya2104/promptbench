@@ -72,8 +72,9 @@ class ExperimentRunner:
     ) -> list[RunRecord]:
         cases = cases if cases is not None else self.load_cases()
         variants = variants if variants is not None else self.config.variants()
+        # Interleave variants (and so models) so a rate-limited model never blocks the others.
         jobs = [
-            (v, c, r) for v in variants for c in cases for r in range(self.config.repeats)
+            (v, c, r) for c in cases for r in range(self.config.repeats) for v in variants
         ]
         records: list[RunRecord] = []
         done = 0
@@ -99,8 +100,9 @@ class ExperimentRunner:
                 instance = self.provider_factory(provider, model)
                 if provider != "mock":
                     instance.max_retries = self.config.max_retries
-                    if self.config.rate_limit_rpm:
-                        instance.rate_limiter = RateLimiter(self.config.rate_limit_rpm)
+                    rpm = self.config.rpm_for(provider, model)
+                    if rpm:
+                        instance.rate_limiter = RateLimiter(rpm)
                 self._providers[key] = instance
             return self._providers[key]
 

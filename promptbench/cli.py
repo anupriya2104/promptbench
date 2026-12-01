@@ -67,10 +67,14 @@ def cmd_validate(args) -> int:
           f"= {len(variants)} variants")
     print(f"    {len(cases)} cases x {cfg.repeats} repeats -> {calls} LLM calls")
     print(f"    evaluators: {', '.join(f'{e.type}(w={e.weight:g})' for e in cfg.evaluators)}")
-    if cfg.rate_limit_rpm:
-        per_model = calls / len(cfg.models)
-        print(f"    rate limit {cfg.rate_limit_rpm:g} req/min per model -> at least "
-              f"{per_model / cfg.rate_limit_rpm:.0f} min")
+    per_model = calls / len(cfg.models)
+    minutes = [per_model / rpm for m in cfg.models if (rpm := cfg.rpm_for(m.provider, m.model))]
+    for m in cfg.models:
+        rpm = cfg.rpm_for(m.provider, m.model)
+        if rpm:
+            print(f"    {m.display}: {per_model:.0f} calls at {rpm:g} req/min")
+    if minutes:
+        print(f"    estimated time: at least {max(minutes):.0f} min (models run in parallel)")
     return 0
 
 
@@ -113,6 +117,27 @@ def cmd_report(args) -> int:
     paths = write_reports(records, run_dir, load_meta(run_dir))
     _print_leaderboard(records)
     print(f"Regenerated {', '.join(str(p) for p in paths.values())}")
+    return 0
+
+
+def cmd_list_models(args) -> int:
+    """Print the model IDs an API key can use, to paste into a config."""
+    if args.provider == "gemini":
+        from google import genai
+
+        key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+        if not key:
+            print("GEMINI_API_KEY is not set (add it to .env)")
+            return 1
+        ids = [m.name.removeprefix("models/") for m in genai.Client(api_key=key).models.list()]
+    else:
+        from openai import OpenAI
+
+        ids = [m.id for m in OpenAI().models.list()]
+    needle = (args.filter or "").lower()
+    for model_id in sorted(ids):
+        if needle in model_id.lower():
+            print(model_id)
     return 0
 
 
@@ -159,6 +184,11 @@ def build_parser() -> argparse.ArgumentParser:
     rep = sub.add_parser("report", help="regenerate reports for an existing run")
     rep.add_argument("run_dir")
     rep.set_defaults(func=cmd_report)
+
+    lm = sub.add_parser("list-models", help="list the model IDs your API key can use")
+    lm.add_argument("provider", choices=["gemini", "openai"])
+    lm.add_argument("filter", nargs="?", help="only show IDs containing this text, e.g. gemma")
+    lm.set_defaults(func=cmd_list_models)
 
     c = sub.add_parser("compare", help="compare two runs variant by variant")
     c.add_argument("run_a")

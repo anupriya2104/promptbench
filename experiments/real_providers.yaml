@@ -7,7 +7,7 @@
 #
 # Tip: start with --limit 5 to check everything works before a full run.
 name: sentiment-json-real
-description: Sentiment JSON - OpenAI vs Gemini, prompt structure x temperature.
+description: Sentiment JSON - open-weights Gemma vs Gemini Flash Lite, prompt structure x temperature.
 dataset: ../datasets/sentiment.jsonl
 
 prompts:
@@ -26,8 +26,10 @@ prompts:
     template: "Review: {input}"
 
 models:
-  # Use the model ID shown under "Get code" in Google AI Studio.
-  - {provider: gemini, model: gemini-4-hydrogen, label: gemini-4-hydrogen}
+  # Run `python -m promptbench list-models gemini` to see the exact IDs your key can use,
+  # and set rate_limit_rpm just under each model's limit at https://ai.dev/rate
+  - {provider: gemini, model: gemini-3.5-flash-lite, label: gemini-3.5-flash-lite, rate_limit_rpm: 12}
+  - {provider: gemini, model: gemma-4-31b-it, label: gemma-4-31b (open weights), rate_limit_rpm: 25}
   # Uncomment if you have an OPENAI_API_KEY:
   # - {provider: openai, model: gpt-4o-mini, label: gpt-4o-mini}
 
@@ -63,9 +65,7 @@ evaluators:
 # models without an entry are costed at $0.
 pricing: {}
 
-concurrency: 2
-# Free-tier keys allow only a few requests per minute. Check your limits at
-# https://aistudio.google.com/rate-limit (or ai.dev/rate) and set this just below them.
-# Remove the line on a paid key.
+concurrency: 4
+# Default limit for models that don't set their own rate_limit_rpm. Remove on a paid key.
 rate_limit_rpm: 5
 seed: 7
