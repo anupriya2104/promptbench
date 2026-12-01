@@ -28,11 +28,14 @@ class OpenAIProvider(Provider):
         *,
         temperature: float,
         top_p: float,
+        top_k: int | None,
         max_tokens: int,
         json_mode: bool,
         seed: int | None,
         case: TestCase | None,
     ) -> LLMResponse:
+        if top_k is not None:
+            raise ValueError("the OpenAI Chat Completions API has no top_k parameter")
         messages = []
         if system:
             messages.append({"role": "system", "content": system})
@@ -47,6 +50,8 @@ class OpenAIProvider(Provider):
         )
         if json_mode:
             kwargs["response_format"] = {"type": "json_object"}
+        if seed is not None:
+            kwargs["seed"] = seed
 
         resp = self.client.chat.completions.create(**kwargs)
         usage = resp.usage

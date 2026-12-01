@@ -12,7 +12,7 @@ import pandas as pd
 
 from .schemas import RunRecord
 
-VARIANT_COLS = ["prompt", "model_label", "temperature", "top_p"]
+VARIANT_COLS = ["prompt", "model_label", "temperature", "top_p", "top_k"]
 SCORE_PREFIX = "score."
 
 
@@ -30,6 +30,9 @@ def records_to_df(records: Iterable[RunRecord]) -> pd.DataFrame:
     df = pd.DataFrame(rows)
     if df.empty:
         return df
+    if "top_k" not in df:  # results saved before top_k existed
+        df["top_k"] = None
+    df["top_k"] = pd.to_numeric(df["top_k"], errors="coerce")
     df["is_error"] = df["error"].notna()
     # all-None columns (e.g. every call failed) come back as dtype object
     numeric = ["composite", *[c for c in df.columns if c.startswith(SCORE_PREFIX)]]
@@ -156,7 +159,9 @@ def markdown_report(df: pd.DataFrame, meta: dict) -> str:
         parts += [
             "\n## Best variant\n",
             f"**{best['prompt']}** on **{best['model_label']}** at temperature "
-            f"{best['temperature']:g}, top_p {best['top_p']:g}: composite **{best['composite']:.3f}**, "
+            f"{best['temperature']:g}, top_p {best['top_p']:g}"
+            + (f", top_k {best['top_k']:g}" if pd.notna(best["top_k"]) else "")
+            + f": composite **{best['composite']:.3f}**, "
             f"p50 latency {best['latency_p50_ms']:.0f} ms, "
             f"${best['cost_per_1k_calls_usd']:.4f} per 1k calls.\n",
         ]
@@ -202,6 +207,7 @@ def html_report(df: pd.DataFrame, meta: dict) -> str:
     summary["variant"] = (
         summary["prompt"] + " | " + summary["model_label"]
         + " | T=" + summary["temperature"].astype(str) + " | p=" + summary["top_p"].astype(str)
+        + summary["top_k"].map(lambda k: "" if pd.isna(k) else f" | k={k:g}")
     )
     figs = []
     if summary["composite"].isna().all():

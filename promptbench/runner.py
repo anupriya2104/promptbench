@@ -120,6 +120,12 @@ class ExperimentRunner:
         prompt = cfg.prompt(variant.prompt)
         user = render(prompt.template, case)
         seed = stable_seed(cfg.seed, variant.key, case.id, repeat)
+        # Seed sent to the provider: per call and per repeat, within int32 for the Gemini API.
+        # The mock always gets one, because it simulates sampling with it.
+        if variant.provider == "mock":
+            provider_seed: int | None = seed
+        else:
+            provider_seed = (seed % 2**31) if cfg.send_seed else None
 
         base = dict(
             experiment=cfg.name,
@@ -130,6 +136,8 @@ class ExperimentRunner:
             model_label=variant.model_label,
             temperature=variant.temperature,
             top_p=variant.top_p,
+            top_k=variant.top_k,
+            seed=provider_seed,
             case_id=case.id,
             repeat=repeat,
             tags=case.tags,
@@ -146,9 +154,10 @@ class ExperimentRunner:
             user,
             temperature=variant.temperature,
             top_p=variant.top_p,
+            top_k=variant.top_k,
             max_tokens=cfg.sampling.max_tokens,
             json_mode=cfg.json_mode,
-            seed=seed,
+            seed=provider_seed,
             case=case,
         )
         price = cfg.price_for(variant.model)
@@ -186,7 +195,8 @@ class ExperimentRunner:
             rec.scores, rec.details, rec.composite = {}, {}, None
             if not rec.error and rec.case_id in by_id:
                 variant = Variant(prompt=rec.prompt, provider=rec.provider, model=rec.model,
-                                  model_label=rec.model_label, temperature=rec.temperature, top_p=rec.top_p)
+                                  model_label=rec.model_label, temperature=rec.temperature, top_p=rec.top_p,
+                                  top_k=rec.top_k)
                 seed = stable_seed(self.config.seed, variant.key, rec.case_id, rec.repeat)
                 self._evaluate(rec, by_id[rec.case_id], variant, seed)
             out.append(rec)

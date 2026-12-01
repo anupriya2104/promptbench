@@ -4,7 +4,7 @@ The mock model does NOT call any API. It uses each test case's expected answer
 as an oracle and then degrades it in ways real models do, with probabilities
 that react to the experiment settings:
 
-* higher temperature / top_p  -> more wrong answers, more malformed JSON
+* higher temperature / top_p / top_k -> more wrong answers, more malformed JSON
 * prompts that spell out the JSON fields -> better schema adherence
 * prompts that tell the model to stay grounded -> fewer hallucinations
 * prompts that treat user content as untrusted -> better injection resistance
@@ -59,6 +59,7 @@ class MockProvider(Provider):
         *,
         temperature: float,
         top_p: float,
+        top_k: int | None,
         max_tokens: int,
         json_mode: bool,
         seed: int | None,
@@ -74,6 +75,8 @@ class MockProvider(Provider):
         sys_l = system.lower()
         # top_p < 1 trims the sampling tail, so it partially offsets temperature
         noise = temperature * (0.55 + 0.45 * top_p)
+        if top_k is not None:  # a small top_k also trims the tail (top_k=1 is greedy)
+            noise *= 0.4 + 0.6 * min(top_k, 40) / 40
 
         if system.startswith(JUDGE_MARKER):
             text = self._judge(user, case, rng)

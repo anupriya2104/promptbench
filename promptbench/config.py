@@ -39,6 +39,8 @@ class ModelSpec(BaseModel):
 class SamplingGrid(BaseModel):
     temperature: list[float] = Field(default_factory=lambda: [0.0])
     top_p: list[float] = Field(default_factory=lambda: [1.0])
+    # null = the provider's default. Supported by Gemini and the mock; OpenAI has no top_k.
+    top_k: list[int | None] = Field(default_factory=lambda: [None])
     max_tokens: int = Field(512, gt=0)
 
     @field_validator("temperature")
@@ -49,6 +51,16 @@ class SamplingGrid(BaseModel):
         for v in values:
             if not 0.0 <= v <= 2.0:
                 raise ValueError(f"temperature {v} outside [0, 2]")
+        return values
+
+    @field_validator("top_k")
+    @classmethod
+    def _check_top_k(cls, values: list[int | None]) -> list[int | None]:
+        if not values:
+            raise ValueError("top_k grid cannot be empty (use [null] for the provider default)")
+        for v in values:
+            if v is not None and v < 1:
+                raise ValueError(f"top_k {v} must be >= 1")
         return values
 
     @field_validator("top_p")
@@ -88,6 +100,9 @@ class ExperimentConfig(BaseModel):
     evaluators: list[EvaluatorSpec] = Field(min_length=1)
     pricing: dict[str, Price] = Field(default_factory=dict)
     concurrency: int = Field(4, ge=1, le=64)
+    # Send a per-call seed to the provider (Gemini and OpenAI support it, best effort).
+    # Seeds differ per repeat, so repeats still measure variance; re-running reproduces them.
+    send_seed: bool = True
     rate_limit_rpm: float | None = Field(None, gt=0, description="max requests/minute per model")
     max_retries: int = Field(6, ge=1, le=20)
     seed: int = 42
@@ -124,8 +139,9 @@ class ExperimentConfig(BaseModel):
 
     def variants(self) -> list[Variant]:
         out = []
-        for prompt, model, t, top_p in itertools.product(
-            self.prompts, self.models, self.sampling.temperature, self.sampling.top_p
+        for prompt, model, t, top_p, top_k in itertools.product(
+            self.prompts, self.models, self.sampling.temperature, self.sampling.top_p,
+            self.sampling.top_k,
         ):
             out.append(
                 Variant(
@@ -135,6 +151,7 @@ class ExperimentConfig(BaseModel):
                     model_label=model.display,
                     temperature=t,
                     top_p=top_p,
+                    top_k=top_k,
                 )
             )
         return out

@@ -34,13 +34,14 @@ class GeminiProvider(Provider):
         *,
         temperature: float,
         top_p: float,
+        top_k: int | None,
         max_tokens: int,
         json_mode: bool,
         seed: int | None,
         case: TestCase | None,
     ) -> LLMResponse:
         try:
-            resp = self._call(system, user, temperature, top_p, max_tokens, json_mode)
+            resp = self._call(system, user, temperature, top_p, top_k, seed, max_tokens, json_mode)
         except Exception as exc:  # noqa: BLE001
             text = str(exc).lower()
             if self.inline_system or not system or not (
@@ -48,7 +49,7 @@ class GeminiProvider(Provider):
             ):
                 raise
             self.inline_system = True
-            resp = self._call(system, user, temperature, top_p, max_tokens, json_mode)
+            resp = self._call(system, user, temperature, top_p, top_k, seed, max_tokens, json_mode)
         usage = resp.usage_metadata
         return LLMResponse(
             text=resp.text or "",
@@ -56,13 +57,15 @@ class GeminiProvider(Provider):
             output_tokens=getattr(usage, "candidates_token_count", 0) or 0,
         )
 
-    def _call(self, system, user, temperature, top_p, max_tokens, json_mode):
+    def _call(self, system, user, temperature, top_p, top_k, seed, max_tokens, json_mode):
         if self.inline_system and system:
             system, user = "", f"{system}\n\n{user}"
         config = self.types.GenerateContentConfig(
             system_instruction=system or None,
             temperature=temperature,
             top_p=top_p,
+            top_k=top_k,
+            seed=seed,
             max_output_tokens=max_tokens,
             response_mime_type="application/json" if json_mode else None,
         )

@@ -1,6 +1,6 @@
 """Prompt / parameter search with successive halving.
 
-A full grid (prompts x models x temperatures x top_p x cases x repeats) gets
+A full grid (prompts x models x temperature x top_p x top_k x cases x repeats) gets
 expensive fast. Successive halving evaluates every variant on a small slice of
 the dataset, keeps the best fraction, and only spends the full budget on the
 survivors. With the defaults (stages 0.2 / 0.5 / 1.0 of the data, keep the top
@@ -85,7 +85,8 @@ def successive_halving(
         board = board.sort_values(metric, ascending=False, na_position="last").reset_index(drop=True)
         board["variant"] = [
             Variant(prompt=r.prompt, provider="", model="", model_label=r.model_label,
-                    temperature=r.temperature, top_p=r.top_p).key
+                    temperature=r.temperature, top_p=r.top_p,
+                    top_k=None if pd.isna(r.top_k) else int(r.top_k)).key
             for r in board.itertuples()
         ]
         is_last = i == len(fractions) - 1

@@ -38,7 +38,7 @@ def _progress(done: int, total: int) -> None:
 
 def _print_leaderboard(records, top: int = 10) -> None:
     board = summarize(records_to_df(records))
-    cols = ["rank", "prompt", "model_label", "temperature", "top_p", "composite",
+    cols = ["rank", "prompt", "model_label", "temperature", "top_p", "top_k", "composite",
             "latency_p50_ms", "cost_per_1k_calls_usd", "error_rate"]
     print(to_markdown(board[cols].head(top)))
 
@@ -63,7 +63,8 @@ def cmd_validate(args) -> int:
     variants = cfg.variants()
     calls = len(variants) * len(cases) * cfg.repeats
     print(f"OK  {cfg.name}: {len(cfg.prompts)} prompts x {len(cfg.models)} models x "
-          f"{len(cfg.sampling.temperature)} temperatures x {len(cfg.sampling.top_p)} top_p "
+          f"{len(cfg.sampling.temperature)} temperatures x {len(cfg.sampling.top_p)} top_p x "
+          f"{len(cfg.sampling.top_k)} top_k "
           f"= {len(variants)} variants")
     print(f"    {len(cases)} cases x {cfg.repeats} repeats -> {calls} LLM calls")
     print(f"    evaluators: {', '.join(f'{e.type}(w={e.weight:g})' for e in cfg.evaluators)}")
@@ -165,7 +166,7 @@ def cmd_compare(args) -> int:
     df_a = records_to_df(load_records(args.run_a))
     df_b = records_to_df(load_records(args.run_b))
     table = compare_runs(df_a, df_b)
-    cols = ["prompt", "model_label", "temperature", "top_p",
+    cols = ["prompt", "model_label", "temperature", "top_p", "top_k",
             "composite_a", "composite_b", "composite_delta",
             "latency_p50_ms_delta", "cost_per_1k_calls_usd_delta"]
     print(f"A = {args.run_a}\nB = {args.run_b}\n")

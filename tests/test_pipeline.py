@@ -302,3 +302,115 @@ def test_system_prompt_can_be_loaded_from_file(tmp_path):
     assert cfg.prompts[0].system == "You only answer coding questions."
     records = ExperimentRunner(cfg).run()
     assert records[0].scores["scope"] in (0.0, 1.0)
+
+
+# ------------------------------------------------------------- seed and top_k
+class Capture(Provider):
+    """Records the sampling arguments each call receives."""
+
+    def __init__(self, model):
+        super().__init__(model, backoff_s=0)
+        self.calls = []
+
+    def _generate(self, system, user, **kw):
+        self.calls.append(kw)
+        return LLMResponse(text='{"sentiment": "positive"}', input_tokens=1, output_tokens=1)
+
+
+def _capture_run(**overrides):
+    data = _minimal(models=[{"provider": "gemini", "model": "g"}], repeats=2, **overrides)
+    cfg = ExperimentConfig.model_validate(data)
+    cfg.dataset = str(ROOT / "datasets" / "sentiment.jsonl")
+    providers = {}
+
+    def factory(provider, model):
+        return providers.setdefault(model, Capture(model))
+
+    records = ExperimentRunner(cfg, provider_factory=factory).run(cases=load_dataset(cfg.dataset)[:3])
+    return records, providers["g"].calls
+
+
+def test_seed_is_sent_to_real_providers_and_recorded():
+    records, calls = _capture_run()
+    seeds = [c["seed"] for c in calls]
+    assert all(s is not None and 0 <= s < 2**31 for s in seeds)
+    assert len(set(seeds)) == len(seeds)            # different per case and repeat
+    assert sorted(r.seed for r in records) == sorted(seeds)
+    again, calls2 = _capture_run()
+    assert sorted(c["seed"] for c in calls2) == sorted(seeds)   # reproducible
+
+
+def test_seed_can_be_disabled():
+    records, calls = _capture_run(send_seed=False)
+    assert all(c["seed"] is None for c in calls) and all(r.seed is None for r in records)
+
+
+def test_top_k_grid_expands_variants_and_reaches_the_provider():
+    records, calls = _capture_run(sampling={"top_k": [None, 1, 40]})
+    assert {c["top_k"] for c in calls} == {None, 1, 40}
+    keys = {r.variant for r in records}
+    assert len(keys) == 3 and any(k.endswith("top_k=40") for k in keys)
+    board = summarize(records_to_df(records))
+    assert len(board) == 3 and board["top_k"].isna().sum() == 1
+
+
+def test_variant_key_without_top_k_is_unchanged_for_old_runs():
+    from promptbench.schemas import Variant
+
+    v = Variant(prompt="p", provider="gemini", model="m", model_label="m", temperature=0, top_p=1)
+    assert v.key == "p | m | T=0 | top_p=1"
+
+
+def test_results_saved_before_top_k_and_seed_still_load(tmp_path):
+    cfg = load_config(ROOT / "experiments" / "injection_robustness.yaml")
+    runner = ExperimentRunner(cfg)
+    records = runner.run(cases=runner.load_cases(limit=2))
+    lines = []
+    for r in records:
+        d = r.model_dump()
+        d.pop("top_k"), d.pop("seed")
+        lines.append(__import__("json").dumps(d))
+    (tmp_path / "results.jsonl").write_text("\n".join(lines) + "\n")
+    old = load_records(tmp_path)
+    assert all(r.top_k is None and r.seed is None for r in old)
+    write_reports(old, tmp_path, {"name": "old"})
+    rescored = runner.rescore(old, runner.load_cases(limit=2))
+    assert [r.composite for r in rescored] == [r.composite for r in records]
+
+
+def test_openai_rejects_top_k_as_an_error_record(monkeypatch):
+    from promptbench.providers.openai_provider import OpenAIProvider
+
+    p = OpenAIProvider.__new__(OpenAIProvider)
+    Provider.__init__(p, "gpt", backoff_s=0)
+    p.client = None  # never reached
+    resp = p.generate("s", "u", top_k=5)
+    assert resp.error and "top_k" in resp.error
+
+
+def test_gemini_passes_top_k_and_seed_in_config():
+    from types import SimpleNamespace
+
+    from promptbench.providers.gemini_provider import GeminiProvider
+
+    seen = {}
+
+    class FakeModels:
+        def generate_content(self, model, contents, config):
+            seen.update(top_k=config.top_k, seed=config.seed)
+            return SimpleNamespace(text="ok", usage_metadata=None)
+
+    p = GeminiProvider.__new__(GeminiProvider)
+    Provider.__init__(p, "gemini-x", backoff_s=0)
+    p.client = SimpleNamespace(models=FakeModels())
+    p.types = SimpleNamespace(GenerateContentConfig=lambda **kw: SimpleNamespace(**kw))
+    p.inline_system = False
+    assert p.generate("s", "u", top_k=20, seed=123).text == "ok"
+    assert seen == {"top_k": 20, "seed": 123}
+
+
+def test_config_validates_top_k():
+    with pytest.raises(ValidationError):
+        ExperimentConfig.model_validate(_minimal(sampling={"top_k": [0]}))
+    with pytest.raises(ValidationError):
+        ExperimentConfig.model_validate(_minimal(sampling={"top_k": []}))

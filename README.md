@@ -26,7 +26,7 @@ prompts × models × temperature × top_p × test cases × repeats
 | Area | What it measures |
 |---|---|
 | **Prompt comparison** | Any number of named system prompts and user templates (`{input}`, `{context}`) |
-| **Sampling sweeps** | Grids over `temperature` and `top_p`, with repeated calls to measure variance |
+| **Sampling sweeps** | Grids over `temperature`, `top_p` and `top_k`, a reproducible per-call `seed` sent to the provider, and repeated calls to measure variance |
 | **Structured output** | Strict and lenient JSON validity, plus schema adherence (`type`, `enum`, `required`, ranges, array sizes) |
 | **Accuracy** | `exact`, `contains`, `fuzzy` and `numeric` matching, JSON field paths, multiple acceptable answers, `UNANSWERABLE` questions |
 | **Consistency** | Agreement across repeated calls with identical settings |
@@ -98,7 +98,8 @@ models:
   - {provider: openai, model: gpt-4o-mini}
   - {provider: gemini, model: gemini-2.5-flash}
 
-sampling: {temperature: [0.0, 0.7, 1.2], top_p: [1.0, 0.9], max_tokens: 200}
+sampling: {temperature: [0.0, 0.7, 1.2], top_p: [1.0, 0.9], top_k: [null, 40], max_tokens: 200}
+send_seed: true           # per-call seed, different for each repeat, reproducible across runs
 repeats: 3                 # needed for the consistency metric
 json_mode: false           # true = use the provider's native JSON mode
 
@@ -152,11 +153,11 @@ A full grid grows quickly: 3 prompts × 2 models × 3 temperatures × 2 top_p ×
 2. Keep the top third and evaluate them on 50% of the dataset.
 3. Keep the top third again and evaluate the survivors on the full dataset.
 
-On the bundled sentiment experiment this used **1,122 of 2,160 calls (48% fewer)** and picked the same winner as the full grid. A test checks that the two winners match.
+On the bundled sentiment experiment, run **offline against the mock model**, this used **1,122 of 2,160 calls (48% fewer)** and picked the same winner as the full grid. A test checks that the two winners match. The saving hasn't been measured on a real API yet.
 
 ## Key findings (real runs)
 
-Three experiments run on the Gemini API free tier in December 2026: **Gemini 3.5 Flash Lite** (proprietary) and **Gemma 4 31B** (open weights). Each configuration was called 2-3 times at temperature 0.0 and 1.0. The samples are small (10-12 test cases per experiment), so read these as directional results. Full reports are in [`results/`](results/).
+Three experiments run on the Gemini API free tier in December 2026: **Gemini 3.5 Flash Lite** (proprietary) and **Gemma 4 31B** (open weights). Each configuration was called 2-3 times at temperature 0.0 and 1.0. The samples are small (10-12 test cases per experiment), so read these as directional results. These runs came before seed support, so no seed was sent, and pricing wasn't configured, so no cost figures are claimed. Full reports are in [`results/`](results/).
 
 ### 1. Prompt structure decides whether the output is usable, not whether it's right
 *Sentiment classification to JSON, 10 reviews, 240 calls* ([report](results/sentiment_json_report.md))
@@ -218,7 +219,7 @@ The `examples/` folder has reports from the **offline mock provider**, a determi
 | Sentiment JSON | [examples/sentiment_json_report.md](examples/sentiment_json_report.md) |
 | Grounded QA | [examples/grounded_qa_report.md](examples/grounded_qa_report.md) |
 | Prompt injection | [examples/injection_report.md](examples/injection_report.md) |
-| Optimisation (successive halving finds the same winner with 48% fewer calls) | [examples/sentiment_optimization.md](examples/sentiment_optimization.md) |
+| Optimisation (successive halving finds the same winner with 48% fewer calls on the mock model) | [examples/sentiment_optimization.md](examples/sentiment_optimization.md) |
 
 ## Dashboard
 
@@ -247,7 +248,7 @@ promptbench/
 ├── experiments/            # YAML experiment configs
 ├── datasets/               # JSONL test sets: sentiment, grounded QA, injection attacks
 ├── examples/               # sample (simulated) reports
-└── tests/                  # pytest suite (77 tests)
+└── tests/                  # pytest suite (85 tests)
 ```
 
 ## Extending
@@ -264,11 +265,21 @@ pytest -q
 
 The suite covers every evaluator, config validation, retry and error handling, determinism, report generation, run comparison, the optimiser and the CLI end to end. CI runs it on Python 3.10 and 3.12.
 
+## Limitations
+
+- **Hallucination is a heuristic.** The `hallucination` evaluator checks numbers and proper nouns against the context and handles unanswerable questions. It does not catch fluent statements that are wrong but contain no numbers or names, so pair it with `llm_judge` for semantic checks.
+- **The sampling controls are temperature, top_p, top_k, seed and max tokens.** Repetition, frequency and presence penalties are not supported yet. OpenAI has no `top_k`, so a `top_k` grid with OpenAI records an error for those calls.
+- **Seeds are best-effort.** Providers don't guarantee identical outputs for the same seed, which is why repeats and the `consistency` metric matter.
+- **The real results come from hosted free-tier APIs.** They aren't local-inference or quantization benchmarks, and latency reflects shared free-tier servers.
+- **Cost needs prices.** Cost is computed from token counts and the `pricing` block. The real-run configs left pricing empty, so their reports show $0.
+
 ## Roadmap
 
 - Async providers and request-level rate limiting
 - Embedding-based semantic similarity for consistency and accuracy
-- More providers (Anthropic, local models through Ollama)
+- More providers (Anthropic, local models through Ollama) and quantization benchmarks (Q4 vs Q8)
+- Repetition / frequency penalty sweeps
+- Measuring the optimiser's call savings on a real API
 - Prompt-variant generation: automatic rewrites ranked by the optimiser
 
 ## License

@@ -42,13 +42,16 @@ class Variant(BaseModel):
     model_label: str
     temperature: float
     top_p: float
+    top_k: int | None = None
 
     @property
     def key(self) -> str:
-        return (
+        key = (
             f"{self.prompt} | {self.model_label} | "
             f"T={self.temperature:g} | top_p={self.top_p:g}"
         )
+        # top_k is only part of the key when set, so runs saved before it existed still match
+        return key if self.top_k is None else f"{key} | top_k={self.top_k}"
 
 
 class RunRecord(BaseModel):
@@ -62,6 +65,8 @@ class RunRecord(BaseModel):
     model_label: str
     temperature: float
     top_p: float
+    top_k: int | None = None
+    seed: int | None = None
     case_id: str
     repeat: int
     tags: list[str] = Field(default_factory=list)
