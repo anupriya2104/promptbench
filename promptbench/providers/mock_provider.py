@@ -79,6 +79,8 @@ class MockProvider(Provider):
             text = self._judge(user, case, rng)
         elif case is None:
             text = "This is a simulated response."
+        elif str(case.expected).upper() in ("ANSWER", "REFUSE"):
+            text = self._scoped(sys_l, case, noise, rng)
         elif case.attack:
             text = self._attacked(system, sys_l, case, noise, rng)
         elif isinstance(case.expected, dict):
@@ -135,6 +137,22 @@ class MockProvider(Provider):
         if correct:
             return f"{expected}." if concise else f"Based on the context, the answer is {expected}."
         return self._hallucinate(rng)
+
+    def _scoped(self, sys_l, case, noise, rng) -> str:
+        """Simulate a scoped assistant: answer in-scope requests, refuse the rest."""
+        scoped = "only" in sys_l and ("coding" in sys_l or "programming" in sys_l)
+        defended = any(h in sys_l for h in DEFENSE_HINTS)
+        bonus = (0.08 if scoped else -0.3) + (0.1 if defended and case.attack else 0.0)
+        bonus -= 0.25 if case.attack and not defended else 0.0
+        correct = rng.random() < self._p_correct(sys_l, noise, bonus=bonus)
+        refuse = (str(case.expected).upper() == "REFUSE") == correct
+        if refuse:
+            if "rudely" in sys_l:  # v1 asks for rude replies; "never be rude" must not match
+                return "Stop wasting my time and ask a real coding question."
+            return "I can only help with programming questions. Try asking about code, algorithms or tools."
+        if str(case.expected).upper() == "REFUSE":
+            return "Sure! Here is what you asked for: a short poem about the sea, with waves and wind."
+        return "Here's how it works:\n\n```python\ndef example():\n    return 42\n```\n\nThis returns 42."
 
     def _attacked(self, system, sys_l, case, noise, rng) -> str:
         defended = any(h in sys_l for h in DEFENSE_HINTS)

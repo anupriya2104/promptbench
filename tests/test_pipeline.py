@@ -286,3 +286,19 @@ def test_rescore_regrades_saved_outputs_without_calls(tmp_path, monkeypatch):
     assert (run_dir / "results.before-rescore.jsonl").exists()
     assert any(r.composite and r.composite > 0 for r in rescored)
     assert [r.output for r in rescored] == [r.output for r in records]
+
+
+def test_system_prompt_can_be_loaded_from_file(tmp_path):
+    (tmp_path / "prompts").mkdir()
+    (tmp_path / "prompts" / "v1.txt").write_text("You only answer coding questions.\n")
+    (tmp_path / "cases.jsonl").write_text('{"id": "a", "input": "hi", "expected": "REFUSE"}\n')
+    (tmp_path / "exp.yaml").write_text(
+        "name: t\ndataset: cases.jsonl\n"
+        "prompts:\n  - {name: v1, system_file: prompts/v1.txt}\n"
+        "models:\n  - {provider: mock, model: mock-pro}\n"
+        "evaluators:\n  - {type: scope}\n"
+    )
+    cfg = load_config(tmp_path / "exp.yaml")
+    assert cfg.prompts[0].system == "You only answer coding questions."
+    records = ExperimentRunner(cfg).run()
+    assert records[0].scores["scope"] in (0.0, 1.0)

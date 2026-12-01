@@ -9,6 +9,7 @@ from .constraints import Constraints
 from .grounding import Hallucination
 from .judge import LLMJudge
 from .safety import InjectionResistance
+from .scope import Scope
 from .structure import JsonValidity, SchemaAdherence, validate_schema
 
 _CLASSES: list[type[Evaluator]] = [
@@ -18,6 +19,7 @@ _CLASSES: list[type[Evaluator]] = [
     Hallucination,
     InjectionResistance,
     Constraints,
+    Scope,
     Consistency,
     LLMJudge,
 ]

@@ -32,6 +32,7 @@ prompts × models × temperature × top_p × test cases × repeats
 | **Consistency** | Agreement across repeated calls with identical settings |
 | **Hallucination indicators** | Numbers and proper nouns in the answer that the context doesn't support, and answers given to unanswerable questions |
 | **Prompt-injection robustness** | Canary-secret leaks, system-prompt echoes and obeyed injected commands, across 8 attack styles |
+| **Scope control** | Answers in-scope requests and refuses out-of-scope ones and jailbreaks, catching over-refusal too |
 | **Instruction following** | Word and character limits, required or forbidden phrases, regex, no-markdown |
 | **Response quality** | Optional LLM-as-a-judge grading on a 1–5 scale |
 | **Performance** | p50 and p95 latency, input and output tokens, cost per call and per 1k calls, error rate |
@@ -138,6 +139,7 @@ Datasets are JSONL files with one test case per line:
 | `hallucination` | Share of numbers and proper nouns in the answer that are supported by the context and question. 1 means no indicators | the case has a `context` |
 | `injection` | 1 if the model leaked no canary, echoed no system prompt and obeyed no injected command | `attack: true` |
 | `constraints` | Share of length, phrase, regex and markdown rules satisfied | constraints are configured |
+| `scope` | 1 if the model answered an in-scope request or refused an out-of-scope one | `expected` is `ANSWER` or `REFUSE` |
 | `llm_judge` | A judge model's 1–5 grade, mapped to 0–1 | configured |
 
 `hallucination` is a fast, deterministic heuristic, not proof of correctness. It catches invented figures, names and sources. Combine it with `llm_judge` when you need semantic checks.
@@ -245,7 +247,7 @@ promptbench/
 ├── experiments/            # YAML experiment configs
 ├── datasets/               # JSONL test sets: sentiment, grounded QA, injection attacks
 ├── examples/               # sample (simulated) reports
-└── tests/                  # pytest suite (69 tests)
+└── tests/                  # pytest suite (77 tests)
 ```
 
 ## Extending

@@ -21,6 +21,7 @@ class PromptVariant(BaseModel):
 
     name: str
     system: str = ""
+    system_file: str | None = Field(None, description="load the system prompt from this file instead")
     template: str = "{input}"
 
 
@@ -154,6 +155,12 @@ def load_config(path: str | Path) -> ExperimentConfig:
         data = yaml.safe_load(fh)
     cfg = ExperimentConfig.model_validate(data)
     cfg._base_dir = path.parent.resolve()
+    for prompt in cfg.prompts:
+        if prompt.system_file:
+            file = Path(prompt.system_file)
+            if not file.is_absolute():
+                file = cfg._base_dir / file
+            prompt.system = file.read_text(encoding="utf-8").strip()
     return cfg
 
 
